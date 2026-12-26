@@ -1,5 +1,44 @@
 import SwiftUI
 
+/// Heights of the waveform bars. Kept apart from the model, so that only the bars are
+/// redrawn 30 times a second.
+@Observable
+final class Waveform {
+    private(set) var levels = Waveform.flat
+    @ObservationIgnored private var timer: Timer?
+
+    private static let flat = [Float](repeating: 0, count: AudioAnalyzer.bandCount)
+
+    /// A timer instead of SwiftUI's TimelineView: that one stays frozen when playback
+    /// resumes at the same moment as the window comes back on screen.
+    func start(_ source: @escaping @MainActor () -> [Float]) {
+        timer?.invalidate()
+        let timer = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.levels = source() }
+        }
+        // Keep moving while a menu is open.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stop() {
+        guard timer != nil else { return }
+        timer?.invalidate()
+        timer = nil
+        levels = Self.flat
+    }
+
+    static func simulated() -> [Float] {
+        let time = Date.now.timeIntervalSinceReferenceDate
+        return (0..<AudioAnalyzer.bandCount).map { index in
+            // Three unrelated speeds per bar never visibly repeat.
+            let phase = Double(index) * 1.7
+            let wave = sin(time * 5.1 + phase) + sin(time * 7.9 + phase * 2.3) + sin(time * 3.3 - phase)
+            return Float((wave + 3) / 6)
+        }
+    }
+}
+
 @Observable
 final class NotchModel {
     enum Phase {
@@ -12,8 +51,7 @@ final class NotchModel {
     var phase = Phase.hidden
     var notchSize = CGSize(width: 180, height: 32)
     var track: Track?
-    var waveform = WaveformMode.simulated
-    let analyzer = AudioAnalyzer()
+    let waveform = Waveform()
 
     func size(for phase: Phase) -> CGSize {
         switch phase {
@@ -55,7 +93,7 @@ struct NotchView: View {
                 .offset(x: sideInset, y: isExpanded ? notchHeight + 8 : 5)
                 .opacity(isHidden ? 0 : 1)
 
-            WaveformView(model: model)
+            WaveformView(waveform: model.waveform)
                 .frame(width: 24, height: notchHeight)
                 .offset(x: size.width - sideInset - 24)
                 .opacity(isHidden ? 0 : 1)
@@ -142,36 +180,18 @@ private struct ControlButtonStyle: ButtonStyle {
 }
 
 private struct WaveformView: View {
-    let model: NotchModel
+    let waveform: Waveform
 
     var body: some View {
-        let isActive = model.track?.isPlaying == true && model.phase != .hidden
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !isActive)) { context in
-            let levels = isActive ? levels(at: context.date) : [Float](repeating: 0, count: AudioAnalyzer.bandCount)
-            HStack(spacing: 2.5) {
-                ForEach(levels.indices, id: \.self) { index in
-                    Capsule()
-                        .fill(.white)
-                        .frame(width: 2.5, height: 3 + 13 * CGFloat(levels[index]))
-                }
+        let levels = waveform.levels
+        HStack(spacing: 2.5) {
+            ForEach(levels.indices, id: \.self) { index in
+                Capsule()
+                    .fill(.white)
+                    .frame(width: 2.5, height: 3 + 13 * CGFloat(levels[index]))
             }
         }
         .accessibilityHidden(true)
-    }
-
-    private func levels(at date: Date) -> [Float] {
-        switch model.waveform {
-        case .real:
-            return model.analyzer.currentLevels
-        case .simulated:
-            let time = date.timeIntervalSinceReferenceDate
-            return (0..<AudioAnalyzer.bandCount).map { index in
-                // Three unrelated speeds per bar never visibly repeat.
-                let phase = Double(index) * 1.7
-                let wave = sin(time * 5.1 + phase) + sin(time * 7.9 + phase * 2.3) + sin(time * 3.3 - phase)
-                return Float((wave + 3) / 6)
-            }
-        }
     }
 }
 

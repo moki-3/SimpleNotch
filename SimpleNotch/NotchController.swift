@@ -13,6 +13,8 @@ final class NotchController: NSObject {
     private let openSettings: () -> Void
     private let panel = NotchPanel()
     private let container = NotchContainerView()
+    private let analyzer = AudioAnalyzer()
+    private var runningWaveform: WaveformMode?
 
     private var notchScreen: NSScreen?
     private var isFullscreen = false
@@ -96,7 +98,7 @@ final class NotchController: NSObject {
 
     @objc private func preferencesChanged() {
         // UserDefaults may post this from any thread.
-        Task { @MainActor in self.updateAudio() }
+        Task { @MainActor in self.updateWaveform() }
     }
 
     // MARK: - Menu bar
@@ -152,7 +154,7 @@ final class NotchController: NSObject {
     private func updateVisibility() {
         hideTask?.cancel()
         hideTask = nil
-        defer { updateAudio() }
+        defer { updateWaveform() }
         guard notchScreen != nil, !isFullscreen, !isMenuBarOpen else { return }
 
         if model.track?.isPlaying == true {
@@ -180,7 +182,7 @@ final class NotchController: NSObject {
         stopHoverTimer()
         animate(to: .hidden)
         afterAnimation { $0.panel.orderOut(nil) }
-        updateAudio()
+        updateWaveform()
     }
 
     private func hideImmediately() {
@@ -189,7 +191,7 @@ final class NotchController: NSObject {
         stopHoverTimer()
         model.phase = .hidden
         panel.orderOut(nil)
-        updateAudio()
+        updateWaveform()
     }
 
     private func expand() {
@@ -264,15 +266,23 @@ final class NotchController: NSObject {
         if !area.contains(NSEvent.mouseLocation) { collapse() }
     }
 
-    // MARK: - Audio
+    // MARK: - Waveform
 
-    private func updateAudio() {
-        let mode = Preferences.waveform
-        if model.waveform != mode { model.waveform = mode }
-        if mode == .real, model.phase != .hidden, model.track?.isPlaying == true {
-            model.analyzer.start()
-        } else {
-            model.analyzer.stop()
+    /// Animates the waveform, and listens to the sound, only while both are of use.
+    private func updateWaveform() {
+        let mode: WaveformMode? = model.phase != .hidden && model.track?.isPlaying == true ? Preferences.waveform : nil
+        guard mode != runningWaveform else { return }
+        runningWaveform = mode
+
+        if mode != .real { analyzer.stop() }
+        switch mode {
+        case .simulated:
+            model.waveform.start { Waveform.simulated() }
+        case .real:
+            analyzer.start()
+            model.waveform.start { [analyzer] in analyzer.currentLevels }
+        case nil:
+            model.waveform.stop()
         }
     }
 
