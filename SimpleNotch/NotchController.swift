@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 /// Decides when the notch is visible, how big it is, and owns its window.
-/// While there is nothing to show, or no screen with a notch, there is no window on screen at all.
+/// While there is nothing to show, no screen with a notch, or an app in full screen on it,
+/// there is no window on screen at all.
 final class NotchController: NSObject {
     /// How long a paused track stays visible, so that it can be resumed.
     private static let pausedGracePeriod: Duration = .seconds(8)
@@ -13,8 +14,10 @@ final class NotchController: NSObject {
     private let service = NowPlayingService()
     private let openSettings: () -> Void
     private let panel = NotchPanel()
+    private let container = NotchContainerView()
 
     private var notchScreen: NSScreen?
+    private var isFullscreen = false
     private var hasTrack = false
     private var hideTask: Task<Void, Never>?
     private var resizeTask: Task<Void, Never>?
@@ -27,7 +30,8 @@ final class NotchController: NSObject {
         let view = NotchHostingView(rootView: NotchView(model: model, send: { [service] in service.send($0) }))
         view.sizingOptions = []
         view.onHover = { [weak self] in self?.expand() }
-        panel.contentView = view
+        container.content = view
+        panel.contentView = container
         panel.onRightClick = { [weak self] in self?.showMenu(for: $0) }
 
         NotificationCenter.default.addObserver(
@@ -37,6 +41,10 @@ final class NotchController: NSObject {
         NotificationCenter.default.addObserver(
             self, selector: #selector(preferencesChanged),
             name: UserDefaults.didChangeNotification, object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(spaceChanged),
+            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil
         )
         screensChanged()
 
@@ -65,8 +73,19 @@ final class NotchController: NSObject {
         let left = notchScreen.auxiliaryTopLeftArea?.width ?? 0
         let right = notchScreen.auxiliaryTopRightArea?.width ?? 0
         model.notchSize = CGSize(width: notchScreen.frame.width - left - right, height: notchScreen.safeAreaInsets.top)
+        container.contentSize = model.size(for: .expanded)
         if model.phase != .hidden { panel.setFrame(frame(for: model.phase), display: true) }
-        updateVisibility()
+        spaceChanged()
+    }
+
+    @objc private func spaceChanged() {
+        guard let notchScreen else { return }
+        isFullscreen = FullscreenDetector.isFullscreen(on: notchScreen)
+        if isFullscreen {
+            hideImmediately()
+        } else {
+            updateVisibility()
+        }
     }
 
     @objc private func preferencesChanged() {
@@ -80,7 +99,7 @@ final class NotchController: NSObject {
         hideTask?.cancel()
         hideTask = nil
         defer { updateAudio() }
-        guard notchScreen != nil else { return }
+        guard notchScreen != nil, !isFullscreen else { return }
 
         if model.track?.isPlaying == true {
             if model.phase == .hidden { show() }
@@ -122,8 +141,8 @@ final class NotchController: NSObject {
     private func expand() {
         guard model.phase == .collapsed else { return }
         resizeTask?.cancel()
-        // The window grows at once and shrinks after the animation. Its content is
-        // pinned to the top center, so only the black shape seems to move.
+        // The window grows at once and shrinks after the animation. The container keeps
+        // the content in place meanwhile, so only the black shape seems to move.
         panel.setFrame(frame(for: .expanded), display: true)
         animate(to: .expanded)
         if Preferences.haptics {
@@ -140,7 +159,7 @@ final class NotchController: NSObject {
     }
 
     private func animate(to phase: NotchModel.Phase) {
-        withAnimation(.spring(duration: 0.35, bounce: phase == .expanded ? 0.2 : 0)) {
+        withAnimation(.smooth(duration: 0.35)) {
             model.phase = phase
         }
     }
@@ -160,13 +179,11 @@ final class NotchController: NSObject {
         // Match the physical notch, which is not always exactly centered.
         let left = screen.auxiliaryTopLeftArea?.width ?? (screen.frame.width - model.notchSize.width) / 2
         let center = screen.frame.minX + left + model.notchSize.width / 2
-        // Room for the slight overshoot of the spring.
-        let margin: CGFloat = phase == .expanded ? 12 : 0
         return NSRect(
-            x: center - size.width / 2 - margin,
-            y: screen.frame.maxY - size.height - margin,
-            width: size.width + 2 * margin,
-            height: size.height + margin
+            x: center - size.width / 2,
+            y: screen.frame.maxY - size.height,
+            width: size.width,
+            height: size.height
         )
     }
 
@@ -189,7 +206,7 @@ final class NotchController: NSObject {
 
     @objc private func checkHover() {
         // One point of tolerance: at the screen's top edge the pointer is on the border.
-        let area = frame(for: .expanded).insetBy(dx: 11, dy: 0).insetBy(dx: 0, dy: -1)
+        let area = frame(for: .expanded).insetBy(dx: -1, dy: -1)
         if !area.contains(NSEvent.mouseLocation) { collapse() }
     }
 
@@ -230,7 +247,7 @@ private final class NotchPanel: NSPanel {
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         backgroundColor = .clear
         isOpaque = false
         hasShadow = false
@@ -253,6 +270,38 @@ private final class NotchPanel: NSPanel {
         } else {
             super.sendEvent(event)
         }
+    }
+}
+
+/// Keeps the SwiftUI view at its largest size, pinned to the top center, whatever size the
+/// window has. If the view were resized along with the window, SwiftUI would animate its
+/// content to the new center and the notch would jump sideways.
+final class NotchContainerView: NSView {
+    var contentSize = CGSize.zero { didSet { placeContent() } }
+    var content: NSView? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            if let content { addSubview(content) }
+            placeContent()
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        placeContent()
+    }
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        placeContent()
+    }
+
+    private func placeContent() {
+        content?.frame = NSRect(
+            x: (bounds.width - contentSize.width) / 2,
+            y: bounds.height - contentSize.height,
+            width: contentSize.width,
+            height: contentSize.height
+        )
     }
 }
 

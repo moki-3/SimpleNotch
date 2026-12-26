@@ -42,7 +42,8 @@ struct NotchView: View {
                 .padding(.leading, 24 + 52 + 12)
                 .padding(.trailing, 20)
                 .frame(width: model.size(for: .expanded).width, height: 52)
-                .offset(y: notchHeight + 8)
+                // Stays where it ends up while the growing shape uncovers it.
+                .offset(x: (size.width - model.size(for: .expanded).width) / 2, y: notchHeight + 8)
                 .opacity(isExpanded ? 1 : 0)
                 .allowsHitTesting(isExpanded)
                 .accessibilityHidden(!isExpanded)
