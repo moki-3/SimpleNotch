@@ -43,18 +43,20 @@ struct SettingsView: View {
                 }
             }
             Section {
-                LabeledContent("Visible after pausing") {
-                    HStack(spacing: 10) {
-                        Slider(value: pausedSecondsValue, in: 1...10, step: 1) {
-                            Text("Visible after pausing")
-                        }
-                        .labelsHidden()
-                        Text(verbatim: "\(pausedSeconds) s")
-                            .monospacedDigit()
-                            // Wide enough for "10 s", so that the slider keeps its width.
-                            .frame(width: 32, alignment: .trailing)
+                HStack(spacing: 10) {
+                    Text("Visible after pausing")
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                    Slider(value: pausedSecondsValue, in: 1...10, step: 1) {
+                        Text("Visible after pausing")
                     }
-                    .frame(width: 220)
+                    .labelsHidden()
+                    .frame(width: 160)
+                    Text(verbatim: "\(pausedSeconds) s")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        // Wide enough for "10 s", so that the slider stays in place.
+                        .frame(width: 32, alignment: .trailing)
                 }
             }
             Section {
