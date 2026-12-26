@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// Decides when the notch is visible, how big it is, and owns its window.
-/// While there is nothing to show, no screen with a notch, or an app in full screen on it,
-/// there is no window on screen at all.
+/// While there is nothing to show, no screen with a notch, an app in full screen on it or a
+/// menu of its menu bar open, there is no window on screen at all.
 final class NotchController: NSObject {
     /// How long a paused track stays visible, so that it can be resumed.
     private static let pausedGracePeriod: Duration = .seconds(8)
@@ -18,8 +18,11 @@ final class NotchController: NSObject {
 
     private var notchScreen: NSScreen?
     private var isFullscreen = false
+    private var isMenuBarOpen = false
+    private var isOwnMenuOpen = false
     private var hasTrack = false
     private var hideTask: Task<Void, Never>?
+    private var menuClosedTask: Task<Void, Never>?
     private var resizeTask: Task<Void, Never>?
     private var hoverTimer: Timer?
 
@@ -46,6 +49,7 @@ final class NotchController: NSObject {
             self, selector: #selector(spaceChanged),
             name: NSWorkspace.activeSpaceDidChangeNotification, object: nil
         )
+        observeMenus()
         screensChanged()
 
         service.onChange = { [weak self] in self?.trackChanged($0) }
@@ -93,13 +97,61 @@ final class NotchController: NSObject {
         Task { @MainActor in self.updateAudio() }
     }
 
+    // MARK: - Menu bar
+
+    /// Every app announces system-wide when one of its menus opens or closes.
+    private func observeMenus() {
+        let center = DistributedNotificationCenter.default()
+        // This app is never active, and inactive apps would only get these much later.
+        center.addObserver(
+            self, selector: #selector(menuOpened),
+            name: Notification.Name("com.apple.HIToolbox.beginMenuTrackingNotification"),
+            object: nil, suspensionBehavior: .deliverImmediately
+        )
+        center.addObserver(
+            self, selector: #selector(menuClosed),
+            name: Notification.Name("com.apple.HIToolbox.endMenuTrackingNotification"),
+            object: nil, suspensionBehavior: .deliverImmediately
+        )
+    }
+
+    @objc private func menuOpened() {
+        // Context menus and pop-up buttons elsewhere on the screen are announced as well.
+        guard !isOwnMenuOpen, let screen = notchScreen,
+              Self.isInMenuBar(NSEvent.mouseLocation, screenFrame: screen.frame, height: screen.safeAreaInsets.top)
+        else { return }
+        menuClosedTask?.cancel()
+        isMenuBarOpen = true
+        hideTask?.cancel()
+        if model.phase != .hidden { hide() }
+    }
+
+    @objc private func menuClosed() {
+        guard isMenuBarOpen else { return }
+        // Moving on to the menu of another app closes one menu and opens the next.
+        menuClosedTask?.cancel()
+        menuClosedTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard let self, !Task.isCancelled else { return }
+            self.isMenuBarOpen = false
+            self.updateVisibility()
+        }
+    }
+
+    static func isInMenuBar(_ point: NSPoint, screenFrame: NSRect, height: CGFloat) -> Bool {
+        // The menu bar is slightly taller than the notch, and at the top edge of the
+        // screen the pointer is exactly on the border.
+        let bar = NSRect(x: screenFrame.minX, y: screenFrame.maxY - height, width: screenFrame.width, height: height)
+        return bar.insetBy(dx: -1, dy: -6).contains(point)
+    }
+
     // MARK: - Visibility
 
     private func updateVisibility() {
         hideTask?.cancel()
         hideTask = nil
         defer { updateAudio() }
-        guard notchScreen != nil, !isFullscreen else { return }
+        guard notchScreen != nil, !isFullscreen, !isMenuBarOpen else { return }
 
         if model.track?.isPlaying == true {
             if model.phase == .hidden { show() }
@@ -231,7 +283,13 @@ final class NotchController: NSObject {
         settings.target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: String(localized: "Quit App"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        isOwnMenuOpen = true
         NSMenu.popUpContextMenu(menu, with: event, for: view)
+        // The announcement of this menu may still be on its way.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            self?.isOwnMenuOpen = false
+        }
     }
 
     @objc private func settingsClicked() {
