@@ -28,6 +28,9 @@ struct SettingsView: View {
     @AppStorage(Preferences.hapticsKey) private var haptics = true
     @AppStorage(Preferences.waveformKey) private var waveform = WaveformMode.simulated
     @AppStorage(Preferences.pausedSecondsKey) private var pausedSeconds = Preferences.defaultPausedSeconds
+    @AppStorage(Preferences.allDisplaysKey) private var allDisplays = true
+    @AppStorage(Preferences.preferBuiltInKey) private var preferBuiltIn = true
+    @AppStorage(Preferences.hideInFullscreenKey) private var hideInFullscreen = true
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
 
@@ -41,6 +44,20 @@ struct SettingsView: View {
                         .font(.callout)
                         .foregroundStyle(.red)
                 }
+            }
+            Section {
+                Toggle(isOn: $allDisplays) {
+                    Text("Show on all displays")
+                    Text("Also on displays without a notch.")
+                }
+                if allDisplays {
+                    Toggle(isOn: $preferBuiltIn) {
+                        Text("Only on the MacBook while it is open")
+                        Text("Other displays are used only while the MacBook’s own display is off.")
+                    }
+                    .padding(.leading, 20)
+                }
+                Toggle("Hide in full screen apps", isOn: $hideInFullscreen)
             }
             Section {
                 HStack(spacing: 10) {

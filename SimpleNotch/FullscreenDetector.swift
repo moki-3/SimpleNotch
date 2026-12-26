@@ -30,8 +30,7 @@ enum FullscreenDetector {
     }
 
     private static func uuid(of screen: NSScreen) -> String? {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        guard let id = screen.deviceDescription[key] as? CGDirectDisplayID,
+        guard let id = screen.displayID,
               let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return nil }
         return CFUUIDCreateString(nil, uuid) as String
     }

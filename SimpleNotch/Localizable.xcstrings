@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Also on displays without a notch.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch auf Bildschirmen ohne Notch."
+          }
+        }
+      }
+    },
     "Back": {
       "localizations": {
         "de": {
@@ -41,12 +51,22 @@
         }
       }
     },
-    "Open Privacy Settings…": {
+    "Hide in full screen apps": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Datenschutzeinstellungen öffnen …"
+            "value": "Bei Vollbild-Apps ausblenden"
+          }
+        }
+      }
+    },
+    "Only on the MacBook while it is open": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur auf dem MacBook, solange es offen ist"
           }
         }
       }
@@ -67,6 +87,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Spielende App öffnen"
+          }
+        }
+      }
+    },
+    "Open Privacy Settings…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datenschutzeinstellungen öffnen …"
+          }
+        }
+      }
+    },
+    "Other displays are used only while the MacBook’s own display is off.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andere Bildschirme werden nur verwendet, wenn der Bildschirm des MacBooks aus ist."
           }
         }
       }
@@ -117,6 +157,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Einstellungen …"
+          }
+        }
+      }
+    },
+    "Show on all displays": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf allen Bildschirmen anzeigen"
           }
         }
       }

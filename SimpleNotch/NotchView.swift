@@ -39,10 +39,21 @@ final class Waveform {
     }
 }
 
+/// What is playing. Shared by the notches of all displays.
+@Observable
+final class Playback {
+    /// Stays set for a moment after the player is gone, so that the notch can disappear with it.
+    var track: Track?
+    @ObservationIgnored var hasTrack = false
+    let waveform = Waveform()
+}
+
+/// The state of the notch on one display.
 @Observable
 final class NotchModel {
     enum Phase {
         /// Exactly the size of the physical notch, just before the window disappears.
+        /// On displays without one, the shape is moved out above the top edge instead.
         case hidden
         case collapsed
         case expanded
@@ -50,8 +61,12 @@ final class NotchModel {
 
     var phase = Phase.hidden
     var notchSize = CGSize(width: 180, height: 32)
-    var track: Track?
-    let waveform = Waveform()
+    var hasPhysicalNotch = true
+    let playback: Playback
+
+    init(playback: Playback) {
+        self.playback = playback
+    }
 
     func size(for phase: Phase) -> CGSize {
         switch phase {
@@ -93,7 +108,7 @@ struct NotchView: View {
                 .offset(x: sideInset, y: isExpanded ? notchHeight + 8 : 5)
                 .opacity(isHidden ? 0 : 1)
 
-            WaveformView(waveform: model.waveform)
+            WaveformView(waveform: model.playback.waveform)
                 .frame(width: 24, height: notchHeight)
                 .offset(x: size.width - sideInset - 24)
                 .opacity(isHidden ? 0 : 1)
@@ -103,6 +118,7 @@ struct NotchView: View {
             topRadius: isHidden ? 0 : (isExpanded ? 12 : 6),
             bottomRadius: isExpanded ? 24 : 10
         ))
+        .offset(y: isHidden && !model.hasPhysicalNotch ? -notchHeight : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
@@ -111,7 +127,7 @@ struct NotchView: View {
     private var cover: some View {
         let side = isExpanded ? 52 : notchHeight - 10
         return Group {
-            if let artwork = model.track?.artwork {
+            if let artwork = model.playback.track?.artwork {
                 Image(nsImage: artwork)
                     .resizable()
                     .scaledToFill()
@@ -133,10 +149,10 @@ struct NotchView: View {
     private var details: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: model.track?.title ?? "")
+                Text(verbatim: model.playback.track?.title ?? "")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
-                if let artist = model.track?.artist, !artist.isEmpty {
+                if let artist = model.playback.track?.artist, !artist.isEmpty {
                     Text(verbatim: artist)
                         .font(.system(size: 12))
                         .foregroundStyle(.white.opacity(0.6))
@@ -148,8 +164,8 @@ struct NotchView: View {
             HStack(spacing: 4) {
                 button("backward.fill", label: "Back", size: 15, command: .previous)
                 button(
-                    model.track?.isPlaying == true ? "pause.fill" : "play.fill",
-                    label: model.track?.isPlaying == true ? "Pause" : "Play",
+                    model.playback.track?.isPlaying == true ? "pause.fill" : "play.fill",
+                    label: model.playback.track?.isPlaying == true ? "Pause" : "Play",
                     size: 21, command: .toggle
                 )
                 button("forward.fill", label: "Forward", size: 15, command: .next)
