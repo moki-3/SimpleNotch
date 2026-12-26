@@ -5,8 +5,6 @@ import SwiftUI
 /// While there is nothing to show, no screen with a notch, an app in full screen on it or a
 /// menu of its menu bar open, there is no window on screen at all.
 final class NotchController: NSObject {
-    /// How long a paused track stays visible, so that it can be resumed.
-    private static let pausedGracePeriod: Duration = .seconds(8)
     /// Players briefly report nothing between two tracks.
     private static let emptyGracePeriod: Duration = .seconds(1)
 
@@ -160,7 +158,7 @@ final class NotchController: NSObject {
         if model.track?.isPlaying == true {
             if model.phase == .hidden { show() }
         } else if model.phase != .hidden {
-            let delay = hasTrack ? Self.pausedGracePeriod : Self.emptyGracePeriod
+            let delay = hasTrack ? .seconds(Preferences.pausedSeconds) : Self.emptyGracePeriod
             hideTask = Task { [weak self] in
                 try? await Task.sleep(for: delay)
                 guard let self, !Task.isCancelled else { return }

@@ -8,12 +8,16 @@ enum WaveformMode: String {
 enum Preferences {
     static let hapticsKey = "hapticFeedback"
     static let waveformKey = "waveformMode"
+    static let pausedSecondsKey = "pausedSeconds"
+    static let pausedSecondsRange = 1...10
+    static let defaultPausedSeconds = 8
     private static let launchedKey = "hasLaunchedBefore"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
             hapticsKey: true,
             waveformKey: WaveformMode.simulated.rawValue,
+            pausedSecondsKey: defaultPausedSeconds,
         ])
     }
 
@@ -23,6 +27,12 @@ enum Preferences {
 
     static var waveform: WaveformMode {
         UserDefaults.standard.string(forKey: waveformKey).flatMap(WaveformMode.init) ?? .simulated
+    }
+
+    /// How long a paused track stays visible, so that it can be resumed.
+    static var pausedSeconds: Int {
+        let seconds = UserDefaults.standard.integer(forKey: pausedSecondsKey)
+        return min(max(seconds, pausedSecondsRange.lowerBound), pausedSecondsRange.upperBound)
     }
 
     static var hasLaunchedBefore: Bool {

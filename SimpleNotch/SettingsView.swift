@@ -27,6 +27,7 @@ final class SettingsWindowController {
 struct SettingsView: View {
     @AppStorage(Preferences.hapticsKey) private var haptics = true
     @AppStorage(Preferences.waveformKey) private var waveform = WaveformMode.simulated
+    @AppStorage(Preferences.pausedSecondsKey) private var pausedSeconds = Preferences.defaultPausedSeconds
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
 
@@ -39,6 +40,21 @@ struct SettingsView: View {
                     Text(verbatim: loginError)
                         .font(.callout)
                         .foregroundStyle(.red)
+                }
+            }
+            Section {
+                LabeledContent("Visible after pausing") {
+                    HStack(spacing: 10) {
+                        Slider(value: pausedSecondsValue, in: 1...10, step: 1) {
+                            Text("Visible after pausing")
+                        }
+                        .labelsHidden()
+                        Text(verbatim: "\(pausedSeconds) s")
+                            .monospacedDigit()
+                            // Wide enough for "10 s", so that the slider keeps its width.
+                            .frame(width: 32, alignment: .trailing)
+                    }
+                    .frame(width: 220)
                 }
             }
             Section {
@@ -67,6 +83,20 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // It can also be changed in System Settings.
             opensAtLogin = SMAppService.mainApp.status == .enabled
+        }
+    }
+
+    private var pausedSecondsValue: Binding<Double> {
+        Binding {
+            Double(pausedSeconds)
+        } set: { value in
+            let seconds = Int(value.rounded())
+            // The slider reports every movement, but only a new second should be felt.
+            guard seconds != pausedSeconds else { return }
+            pausedSeconds = seconds
+            if haptics {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
         }
     }
 
