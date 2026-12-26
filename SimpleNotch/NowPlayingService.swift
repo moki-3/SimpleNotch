@@ -5,6 +5,8 @@ struct Track {
     var artist: String
     var artwork: NSImage?
     var isPlaying: Bool
+    /// The app the sound comes from.
+    var appURL: URL?
 }
 
 enum PlayerCommand: String {
@@ -78,6 +80,8 @@ final class NowPlayingService {
             return
         }
         let artist = state.artist ?? ""
+        let appURL = state.app.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+            ?? NSRunningApplication(processIdentifier: state.pid)?.bundleURL
         let isSameTrack = current?.title == title && current?.artist == artist
 
         var artwork = state.artwork.flatMap(NSImage.init(data:))
@@ -88,9 +92,9 @@ final class NowPlayingService {
         } else {
             // No cover (yet): the icon of the playing app is the best preview there is.
             hasRealArtwork = false
-            artwork = NSRunningApplication(processIdentifier: state.pid)?.icon
+            artwork = appURL.map { NSWorkspace.shared.icon(forFile: $0.path(percentEncoded: false)) }
         }
-        update(Track(title: title, artist: artist, artwork: artwork, isPlaying: state.playing))
+        update(Track(title: title, artist: artist, artwork: artwork, isPlaying: state.playing, appURL: appURL))
     }
 
     private func update(_ track: Track?) {
@@ -102,6 +106,7 @@ final class NowPlayingService {
 private nonisolated struct HelperState: Decodable, Sendable {
     var playing: Bool
     var pid: Int32
+    var app: String?
     var title: String?
     var artist: String?
     var artwork: Data?

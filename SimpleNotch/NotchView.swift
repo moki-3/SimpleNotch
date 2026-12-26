@@ -27,6 +27,7 @@ final class NotchModel {
 struct NotchView: View {
     let model: NotchModel
     let send: (PlayerCommand) -> Void
+    let openSource: () -> Void
 
     private var isExpanded: Bool { model.phase == .expanded }
     private var isHidden: Bool { model.phase == .hidden }
@@ -48,7 +49,9 @@ struct NotchView: View {
                 .allowsHitTesting(isExpanded)
                 .accessibilityHidden(!isExpanded)
 
-            cover
+            Button(action: openSource) { cover }
+                .buttonStyle(ControlButtonStyle())
+                .accessibilityLabel(Text("Open playing app"))
                 .offset(x: sideInset, y: isExpanded ? notchHeight + 8 : 5)
                 .opacity(isHidden ? 0 : 1)
 
@@ -86,7 +89,7 @@ struct NotchView: View {
         }
         .frame(width: side, height: side)
         .clipShape(.rect(cornerRadius: isExpanded ? 10 : 5, style: .continuous))
-        .accessibilityHidden(true)
+        .contentShape(.rect)
     }
 
     private var details: some View {

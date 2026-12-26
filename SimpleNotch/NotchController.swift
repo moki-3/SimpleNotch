@@ -30,7 +30,11 @@ final class NotchController: NSObject {
         self.openSettings = openSettings
         super.init()
 
-        let view = NotchHostingView(rootView: NotchView(model: model, send: { [service] in service.send($0) }))
+        let view = NotchHostingView(rootView: NotchView(
+            model: model,
+            send: { [service] in service.send($0) },
+            openSource: { [weak self] in self?.openSource() }
+        ))
         view.sizingOptions = []
         view.onHover = { [weak self] in self?.expand() }
         container.content = view
@@ -271,6 +275,17 @@ final class NotchController: NSObject {
             model.analyzer.start()
         } else {
             model.analyzer.stop()
+        }
+    }
+
+    // MARK: - Source
+
+    /// Brings the playing app to the front. Opening it instead of just activating it
+    /// also brings back its window if that was closed or minimized.
+    private func openSource() {
+        guard let url = model.track?.appURL else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { @Sendable _, error in
+            if let error { NSLog("Could not open the playing app: \(error)") }
         }
     }
 

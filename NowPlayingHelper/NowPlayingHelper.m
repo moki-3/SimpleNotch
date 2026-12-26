@@ -10,20 +10,35 @@ typedef void (*RegisterFunction)(dispatch_queue_t);
 typedef void (*GetInfoFunction)(dispatch_queue_t, void (^)(CFDictionaryRef));
 typedef void (*GetIsPlayingFunction)(dispatch_queue_t, void (^)(Boolean));
 typedef void (*GetPIDFunction)(dispatch_queue_t, void (^)(int));
+typedef void (*GetClientFunction)(dispatch_queue_t, void (^)(id));
+typedef CFStringRef (*GetClientStringFunction)(id);
 typedef Boolean (*SendCommandFunction)(int, CFDictionaryRef);
 
 static GetInfoFunction getInfo;
 static GetIsPlayingFunction getIsPlaying;
 static GetPIDFunction getPID;
 static SendCommandFunction sendCommand;
+// Optional: without these only the process identifier is known.
+static GetClientFunction getClient;
+static GetClientStringFunction getBundleIdentifier;
+static GetClientStringFunction getParentBundleIdentifier;
 
 static NSData *lastLine;
 
-static void emit(NSDictionary *info, BOOL playing, int pid) {
+/// The app the user knows. Browsers play sound in helper processes, whose parent is the browser.
+static NSString *sourceApp(id client) {
+    if (client == nil) return nil;
+    NSString *parent = getParentBundleIdentifier ? (__bridge NSString *)getParentBundleIdentifier(client) : nil;
+    if (parent.length > 0) return parent;
+    return getBundleIdentifier ? (__bridge NSString *)getBundleIdentifier(client) : nil;
+}
+
+static void emit(NSDictionary *info, BOOL playing, int pid, NSString *app) {
     NSMutableDictionary *payload = [@{ @"playing": @(playing), @"pid": @(pid) } mutableCopy];
     NSString *title = info[@"kMRMediaRemoteNowPlayingInfoTitle"];
     NSString *artist = info[@"kMRMediaRemoteNowPlayingInfoArtist"];
     NSData *artwork = info[@"kMRMediaRemoteNowPlayingInfoArtworkData"];
+    if (app.length > 0) payload[@"app"] = app;
     if ([title isKindOfClass:NSString.class]) payload[@"title"] = title;
     if ([artist isKindOfClass:NSString.class]) payload[@"artist"] = artist;
     if ([artwork isKindOfClass:NSData.class] && artwork.length > 0) {
@@ -46,7 +61,13 @@ static void fetch(void) {
         NSDictionary *info = [(__bridge NSDictionary *)rawInfo copy];
         getIsPlaying(queue, ^(Boolean playing) {
             getPID(queue, ^(int pid) {
-                emit(info, playing, pid);
+                if (getClient == NULL) {
+                    emit(info, playing, pid, nil);
+                    return;
+                }
+                getClient(queue, ^(id client) {
+                    emit(info, playing, pid, sourceApp(client));
+                });
             });
         });
     });
@@ -85,6 +106,9 @@ __attribute__((visibility("default"))) void simplenotch_run(void) {
         getIsPlaying = (GetIsPlayingFunction)dlsym(mediaRemote, "MRMediaRemoteGetNowPlayingApplicationIsPlaying");
         getPID = (GetPIDFunction)dlsym(mediaRemote, "MRMediaRemoteGetNowPlayingApplicationPID");
         sendCommand = (SendCommandFunction)dlsym(mediaRemote, "MRMediaRemoteSendCommand");
+        getClient = (GetClientFunction)dlsym(mediaRemote, "MRMediaRemoteGetNowPlayingClient");
+        getBundleIdentifier = (GetClientStringFunction)dlsym(mediaRemote, "MRNowPlayingClientGetBundleIdentifier");
+        getParentBundleIdentifier = (GetClientStringFunction)dlsym(mediaRemote, "MRNowPlayingClientGetParentAppBundleIdentifier");
         if (!registerForNotifications || !getInfo || !getIsPlaying || !getPID || !sendCommand) _exit(3);
 
         for (NSString *name in @[
