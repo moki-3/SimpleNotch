@@ -7,6 +7,8 @@ import SwiftUI
 final class ScreenNotch: NSObject {
     /// Players briefly report nothing between two tracks.
     private static let emptyGracePeriod: Duration = .seconds(1)
+    /// Until the window server has settled after switching to another space.
+    private static let spaceChangeDelay: Duration = .milliseconds(150)
     /// Size of the drawn notch on displays that have none.
     private static let virtualNotchWidth: CGFloat = 180
     private static let minimumVirtualNotchHeight: CGFloat = 24
@@ -18,7 +20,7 @@ final class ScreenNotch: NSObject {
     private let playback: Playback
     private let model: NotchModel
     private let openSettings: () -> Void
-    private let panel = NotchPanel()
+    private var panel = NotchPanel()
     private let container = NotchContainerView()
 
     private var screen: NSScreen
@@ -28,6 +30,7 @@ final class ScreenNotch: NSObject {
     private var hideTask: Task<Void, Never>?
     private var menuClosedTask: Task<Void, Never>?
     private var resizeTask: Task<Void, Never>?
+    private var spaceCheckTask: Task<Void, Never>?
     private var hoverTimer: Timer?
 
     init(
@@ -47,8 +50,13 @@ final class ScreenNotch: NSObject {
         view.sizingOptions = []
         view.onHover = { [weak self] in self?.expand() }
         container.content = view
+        setUpPanel()
+    }
+
+    private func setUpPanel() {
         panel.contentView = container
         panel.onRightClick = { [weak self] in self?.showMenu(for: $0) }
+        panel.setJoinsFullscreen(!Preferences.hideInFullscreen)
     }
 
     // MARK: - Events
@@ -69,12 +77,14 @@ final class ScreenNotch: NSObject {
         } else {
             updateVisibility()
         }
+        checkSpace()
     }
 
     /// The display is gone or should no longer show a notch.
     func remove() {
         onVisibilityChange = nil
         menuClosedTask?.cancel()
+        spaceCheckTask?.cancel()
         hideImmediately()
         panel.close()
     }
@@ -152,6 +162,28 @@ final class ScreenNotch: NSObject {
         model.phase = .hidden
         panel.orderOut(nil)
         onVisibilityChange?()
+    }
+
+    /// Although the window joins all spaces, the window server sometimes ties it to a single
+    /// one. AppKit does not notice, so ask the window server and replace a window that is
+    /// missing on the current space.
+    private func checkSpace() {
+        spaceCheckTask?.cancel()
+        spaceCheckTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.spaceChangeDelay)
+            guard let self, !Task.isCancelled, self.isVisible, !self.panel.isOnScreen else { return }
+            self.replacePanel()
+        }
+    }
+
+    private func replacePanel() {
+        let old = panel
+        panel = NotchPanel()
+        old.contentView = nil
+        old.close()
+        setUpPanel()
+        panel.setFrame(frame(for: model.phase), display: true)
+        panel.orderFrontRegardless()
     }
 
     private func expand() {
@@ -284,6 +316,14 @@ private final class NotchPanel: NSPanel {
         var behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         if joins { behavior.insert(.fullScreenAuxiliary) }
         if collectionBehavior != behavior { collectionBehavior = behavior }
+    }
+
+    /// Whether the window server really shows the window; `isVisible` is also true for a
+    /// window on another space.
+    var isOnScreen: Bool {
+        guard windowNumber > 0 else { return false }
+        let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(windowNumber)) as? [[String: Any]]
+        return windows?.first?[kCGWindowIsOnscreen as String] as? Bool ?? false
     }
 
     override var canBecomeKey: Bool { false }
